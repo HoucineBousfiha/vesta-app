@@ -24,6 +24,11 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
   const leftRoutes = state.routes.filter((route) => route.name !== 'try-on');
   const tryOnRoute = state.routes.find((route) => route.name === 'try-on');
 
+  const focusedRouteName = state.routes[state.index]?.name;
+  if (focusedRouteName === 'try-on') {
+    return null;
+  }
+
   const goTo = (routeName: string, routeKey: string, isFocused: boolean) => {
     const event = navigation.emit({ type: 'tabPress', target: routeKey, canPreventDefault: true });
     if (!isFocused && !event.defaultPrevented) {

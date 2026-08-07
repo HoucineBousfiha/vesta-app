@@ -10,7 +10,7 @@ This repo is the mobile app prototype, built with **Expo** and **React Native**.
 - [Expo Router](https://docs.expo.dev/router/introduction/) for file-based navigation
 - TypeScript
 - [`expo-glass-effect`](https://www.npmjs.com/package/expo-glass-effect) for the native iOS Liquid Glass UI (Android keeps a flat, themed design)
-- [`expo-image-picker`](https://docs.expo.dev/versions/latest/sdk/imagepicker/) for the camera-based Try On flow
+- [`expo-camera`](https://docs.expo.dev/versions/latest/sdk/camera/) for the custom Try On camera view, with [`expo-image-picker`](https://docs.expo.dev/versions/latest/sdk/imagepicker/) as the gallery-picker fallback
 
 ## Getting started
 
@@ -33,7 +33,7 @@ npm run web       # expo start --web
 
 - **Home** — greeting header, "Try On" / "Shop" call-to-action buttons, a "From the community" feed, and a "Featured stores" carousel.
 - **Explore** / **Inbox** — placeholder screens for future discovery and messaging features.
-- **Try On** — opens the device camera to capture a photo for outfit visualization.
+- **Try On** — a full-screen custom camera view (built on `expo-camera`, not the native camera launcher) with a shutter, flash/rotate controls, and an item picker for outfit visualization.
 - **Profile** — the user's wardrobe, organized into clothing categories.
 
 Navigation uses a custom bottom bar: a rounded pill grouping Home/Explore/Inbox/Profile, and a separate floating circular button for Try On. On iOS it renders with the native Liquid Glass material; on Android it falls back to a flat, brand-colored design.

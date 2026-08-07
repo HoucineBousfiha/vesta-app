@@ -30,6 +30,12 @@
           "cameraPermission": "Allow VESTA to access your camera to try on clothes.",
           "photosPermission": "Allow VESTA to access your photos to try on clothes."
         }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow VESTA to access your camera to try on clothes."
+        }
       ]
     ]
   }
