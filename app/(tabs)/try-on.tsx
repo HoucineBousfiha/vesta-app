@@ -5,14 +5,13 @@ import * as Haptics from 'expo-haptics';
 import * as ImagePicker from 'expo-image-picker';
 import { useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
   Animated,
   Easing,
   GestureResponderEvent,
-  Image,
   LayoutChangeEvent,
   Platform,
   ScrollView,
@@ -23,36 +22,27 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Colors } from '../../constants/theme';
+import { SkeletonImage } from '../../components/SkeletonImage';
+import { ThemeColors } from '../../constants/theme';
+import { useTheme } from '../../contexts/ThemeContext';
+import { useBodyPhotos } from '../../hooks/useBodyPhotos';
+import { useCreatePost } from '../../hooks/usePosts';
+import { useGenerateTryOn } from '../../hooks/useTryOn';
+import { useTryOnHistory } from '../../hooks/useTryOnHistory';
 
 const IS_IOS = Platform.OS === 'ios';
-
-const ITEMS = [
-  {
-    id: 'jacket',
-    label: 'Jacket',
-    uri: 'https://images.unsplash.com/photo-1591047139829-d91aecb6caea?w=200&q=70',
-  },
-  {
-    id: 'denim-shirt',
-    label: 'Denim Shirt',
-    uri: 'https://images.unsplash.com/photo-1596755094514-f87e34085b2c?w=200&q=70',
-  },
-  {
-    id: 'tee',
-    label: 'Tee',
-    uri: 'https://images.unsplash.com/photo-1618354691373-d851c5c3a990?w=200&q=70',
-  },
-  {
-    id: 'sweater',
-    label: 'Sweater',
-    uri: 'https://images.unsplash.com/photo-1620799140408-edc6dcb6d633?w=200&q=70',
-  },
-];
 
 function touchDistance(touches: GestureResponderEvent['nativeEvent']['touches']) {
   const [a, b] = touches;
   return Math.hypot(a.pageX - b.pageX, a.pageY - b.pageY);
+}
+
+function hexToRgbString(hex: string): string {
+  const clean = hex.replace('#', '');
+  const r = parseInt(clean.substring(0, 2), 16);
+  const g = parseInt(clean.substring(2, 4), 16);
+  const b = parseInt(clean.substring(4, 6), 16);
+  return `${r}, ${g}, ${b}`;
 }
 
 function GlassIconButton({
@@ -66,20 +56,23 @@ function GlassIconButton({
   onPress: () => void;
   size?: number;
 }) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
+
   return (
     <TouchableOpacity style={styles.iconButtonWrap} onPress={onPress} activeOpacity={0.8}>
       {IS_IOS ? (
         <GlassView
           style={[styles.iconButtonFill, { width: size, height: size, borderRadius: size / 2 }]}
           glassEffectStyle="regular"
-          tintColor={Colors.primary}
+          tintColor={colors.primary}
           isInteractive
         >
-          <Ionicons name={icon} size={20} color={Colors.white} />
+          <Ionicons name={icon} size={20} color={colors.white} />
         </GlassView>
       ) : (
         <View style={[styles.iconButtonFlat, { width: size, height: size, borderRadius: size / 2 }]}>
-          <Ionicons name={icon} size={20} color={Colors.white} />
+          <Ionicons name={icon} size={20} color={colors.white} />
         </View>
       )}
       {label ? <Text style={styles.iconButtonLabel}>{label}</Text> : null}
@@ -91,13 +84,19 @@ export default function TryOnScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const cameraRef = useRef<CameraView>(null);
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
+
+  const { data: bodyPhotos } = useBodyPhotos();
+  const generateTryOn = useGenerateTryOn();
+  const createPost = useCreatePost();
 
   const [permission, requestPermission] = useCameraPermissions();
   const [facing, setFacing] = useState<CameraType>('back');
   const [flash, setFlash] = useState<FlashMode>('off');
-  const [selectedItem, setSelectedItem] = useState(0);
   const [isCapturing, setIsCapturing] = useState(false);
   const [capturedUri, setCapturedUri] = useState<string | null>(null);
+  const [resultUri, setResultUri] = useState<string | null>(null);
   const [isCameraReady, setIsCameraReady] = useState(false);
   const [zoom, setZoom] = useState(0);
   const [panelHeight, setPanelHeight] = useState(0);
@@ -160,9 +159,10 @@ export default function TryOnScreen() {
     outputRange: [panelHeight + 14, 0],
   });
   const panelRadius = expandAnim.interpolate({ inputRange: [0, 1], outputRange: [14, 0] });
+  const primaryRgb = hexToRgbString(colors.primary);
   const panelBg = expandAnim.interpolate({
     inputRange: [0, 1],
-    outputRange: ['rgba(11, 69, 68, 1)', 'rgba(11, 69, 68, 0)'],
+    outputRange: [`rgba(${primaryRgb}, 1)`, `rgba(${primaryRgb}, 0)`],
   });
   const itemsOpacity = expandAnim.interpolate({
     inputRange: [0, 0.6, 1],
@@ -201,28 +201,136 @@ export default function TryOnScreen() {
     if (!result.canceled) setCapturedUri(result.assets[0].uri);
   };
 
+  const handleUsePhoto = () => {
+    if (!capturedUri) return;
+    if (!bodyPhotos?.front) {
+      Alert.alert(
+        'Add a body photo first',
+        'VESTA needs a front body photo of you to show how this item looks on you.',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Add Photo', onPress: () => router.push('/try-on-setup') },
+        ]
+      );
+      return;
+    }
+    generateTryOn.mutate(capturedUri, {
+      onSuccess: (result) => setResultUri(result.outputUrl),
+      onError: (error) =>
+        Alert.alert('Try-on failed', error instanceof Error ? error.message : 'Please try again.'),
+    });
+  };
+
+  const handleDone = () => {
+    setResultUri(null);
+    setCapturedUri(null);
+    router.push('/');
+  };
+
+  const handlePost = () => {
+    if (!resultUri) return;
+    // useCreatePost()'s upload already works from any fetch-able URI, local
+    // or remote (fetch(uri).then(r => r.arrayBuffer())) — the fashn.ai CDN
+    // result URL needs no special handling, same path as a gallery pick.
+    createPost.mutate(resultUri, {
+      onSuccess: () => {
+        setResultUri(null);
+        setCapturedUri(null);
+        router.replace('/explore');
+      },
+      onError: (error) =>
+        Alert.alert('Could not post', error instanceof Error ? error.message : 'Please try again.'),
+    });
+  };
+
   if (capturedUri) {
+    const isShowingResult = Boolean(resultUri);
+    const displayUri = resultUri ?? capturedUri;
+    // Pre-generation garment preview: match the live viewfinder's framing
+    // (the inset "camera card", not the full screen) unless it was expanded
+    // to fullscreen at capture time — see the previewFrame comment below.
+    //
+    // The generated RESULT is a different case entirely, and deliberately
+    // NOT framed/cropped the same way: fashn.ai's output has its own aspect
+    // ratio (driven by the body photo, not the phone's camera sensor), and
+    // "cover"-cropping it into the inset card was cutting parts of the
+    // generated image off — the actual reported bug ("can't see the fully
+    // image"). The result always gets the full screen with resizeMode
+    // "contain" instead, so the whole image is visible, letterboxed if its
+    // aspect ratio doesn't match the screen, never cropped.
+    const frameStyle =
+      isShowingResult || isExpanded
+        ? StyleSheet.absoluteFill
+        : [styles.previewFrame, { top: insets.top + 12, bottom: panelHeight + 14 }];
     return (
       <View style={styles.container}>
         <StatusBar hidden />
-        <Image source={{ uri: capturedUri }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+        <View style={frameStyle}>
+          <SkeletonImage
+            source={{ uri: displayUri }}
+            style={StyleSheet.absoluteFill}
+            resizeMode={isShowingResult ? 'contain' : 'cover'}
+          />
+        </View>
+
+        {generateTryOn.isPending && (
+          <View style={styles.generatingOverlay}>
+            <ActivityIndicator color={colors.white} size="large" />
+            <Text style={styles.generatingText}>Generating your look…</Text>
+          </View>
+        )}
+
         <TouchableOpacity
           style={[styles.closeButton, { top: insets.top + 8 }]}
-          onPress={() => setCapturedUri(null)}
+          onPress={resultUri ? handleDone : () => setCapturedUri(null)}
           activeOpacity={0.8}
+          disabled={generateTryOn.isPending || createPost.isPending}
         >
-          <Ionicons name="close" size={22} color={Colors.white} />
+          <Ionicons name="close" size={22} color={colors.white} />
         </TouchableOpacity>
+
         <View style={[styles.previewActions, { paddingBottom: insets.bottom + 24 }]}>
-          <TouchableOpacity style={styles.retakeButton} onPress={() => setCapturedUri(null)}>
-            <Text style={styles.retakeButtonText}>Retake</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={styles.usePhotoButton}
-            onPress={() => comingSoon('AI try-on rendering')}
-          >
-            <Text style={styles.usePhotoButtonText}>Use Photo</Text>
-          </TouchableOpacity>
+          {resultUri ? (
+            <>
+              <TouchableOpacity
+                style={styles.retakeButton}
+                onPress={() => setResultUri(null)}
+                disabled={createPost.isPending}
+              >
+                <Text style={styles.retakeButtonText}>Try Again</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.usePhotoButton, createPost.isPending && styles.usePhotoButtonDisabled]}
+                onPress={handlePost}
+                disabled={createPost.isPending}
+              >
+                {createPost.isPending ? (
+                  <ActivityIndicator color={colors.white} />
+                ) : (
+                  <Text style={styles.usePhotoButtonText}>Post</Text>
+                )}
+              </TouchableOpacity>
+            </>
+          ) : (
+            <>
+              <TouchableOpacity
+                style={styles.retakeButton}
+                onPress={() => setCapturedUri(null)}
+                disabled={generateTryOn.isPending}
+              >
+                <Text style={styles.retakeButtonText}>Retake</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.usePhotoButton, generateTryOn.isPending && styles.usePhotoButtonDisabled]}
+                onPress={handleUsePhoto}
+                disabled={generateTryOn.isPending}
+              >
+                <Text style={styles.usePhotoButtonText}>
+                  {generateTryOn.isPending ? 'Generating…' : 'Use Photo'}
+                </Text>
+              </TouchableOpacity>
+            </>
+          )}
         </View>
       </View>
     );
@@ -241,11 +349,11 @@ export default function TryOnScreen() {
       <View style={[styles.permissionContainer, { paddingTop: insets.top + 16 }]}>
         <StatusBar style="dark" />
         <TouchableOpacity style={styles.permissionClose} onPress={() => router.push('/')}>
-          <Ionicons name="close" size={22} color={Colors.text} />
+          <Ionicons name="close" size={22} color={colors.text} />
         </TouchableOpacity>
         <View style={styles.permissionBody}>
           <View style={styles.permissionIconWrap}>
-            <Ionicons name="camera-outline" size={32} color={Colors.primary} />
+            <Ionicons name="camera-outline" size={32} color={colors.primary} />
           </View>
           <Text style={styles.permissionTitle}>Camera access needed</Text>
           <Text style={styles.permissionSubtitle}>
@@ -291,13 +399,14 @@ export default function TryOnScreen() {
 
         {!isCameraReady && (
           <View style={styles.readyOverlay} pointerEvents="none">
-            <ActivityIndicator color={Colors.white} size="small" />
+            <ActivityIndicator color={colors.white} size="small" />
           </View>
         )}
 
         <View style={styles.topBar}>
           <GlassIconButton icon="close" onPress={() => router.push('/')} />
           <View style={styles.topBarRight}>
+            <GlassIconButton icon="time-outline" onPress={() => router.push('/try-on-history')} />
             <GlassIconButton
               icon={flash === 'off' ? 'flash-off' : 'flash'}
               onPress={() => setFlash((f) => (f === 'off' ? 'on' : 'off'))}
@@ -320,11 +429,6 @@ export default function TryOnScreen() {
             }}
           />
           <GlassIconButton
-            icon="shirt-outline"
-            label="Change"
-            onPress={() => setSelectedItem((i) => (i + 1) % ITEMS.length)}
-          />
-          <GlassIconButton
             icon="image-outline"
             label="Background"
             onPress={() => comingSoon('Background swap')}
@@ -345,13 +449,11 @@ export default function TryOnScreen() {
         onLayout={handlePanelLayout}
       >
         <PanelContent
-          selectedItem={selectedItem}
-          setSelectedItem={setSelectedItem}
           isCapturing={isCapturing}
           isCameraReady={isCameraReady}
           onCapture={handleCapture}
           onGallery={handlePickFromGallery}
-          onSeeAll={() => comingSoon('Full wardrobe browser')}
+          onHistoryPress={() => router.push('/try-on-history')}
           onOptions={() => comingSoon('Capture settings')}
           itemsAnimatedStyle={{ opacity: itemsOpacity, maxHeight: itemsMaxHeight }}
           onItemsLayout={handleItemsLayout}
@@ -362,58 +464,60 @@ export default function TryOnScreen() {
 }
 
 function PanelContent({
-  selectedItem,
-  setSelectedItem,
   isCapturing,
   isCameraReady,
   onCapture,
   onGallery,
-  onSeeAll,
+  onHistoryPress,
   onOptions,
   itemsAnimatedStyle,
   onItemsLayout,
 }: {
-  selectedItem: number;
-  setSelectedItem: (i: number) => void;
   isCapturing: boolean;
   isCameraReady: boolean;
   onCapture: () => void;
   onGallery: () => void;
-  onSeeAll: () => void;
+  onHistoryPress: () => void;
   onOptions: () => void;
   itemsAnimatedStyle: { opacity: Animated.AnimatedInterpolation<number>; maxHeight: Animated.AnimatedInterpolation<number> };
   onItemsLayout: (event: LayoutChangeEvent) => void;
 }) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
+  const { data: historyItems } = useTryOnHistory();
+
   return (
     <>
       <Animated.View style={[styles.itemsSection, itemsAnimatedStyle]} onLayout={onItemsLayout}>
         <View style={styles.itemsHeader}>
-          <Text style={styles.itemsTitle}>Select an item</Text>
-          <TouchableOpacity onPress={onSeeAll}>
+          <Text style={styles.itemsTitle}>Try-On History</Text>
+          <TouchableOpacity onPress={onHistoryPress}>
             <Text style={styles.seeAll}>See all</Text>
           </TouchableOpacity>
         </View>
 
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.itemsRow}
-        >
-          {ITEMS.map((item, index) => (
-            <TouchableOpacity
-              key={item.id}
-              style={[styles.itemCard, selectedItem === index && styles.itemCardActive]}
-              onPress={() => setSelectedItem(index)}
-            >
-              <Image source={{ uri: item.uri }} style={styles.itemImage} resizeMode="cover" />
-            </TouchableOpacity>
-          ))}
-        </ScrollView>
+        {historyItems && historyItems.length > 0 ? (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.itemsRow}
+          >
+            {historyItems.map((item) => (
+              <TouchableOpacity key={item.id} style={styles.historyThumb} onPress={onHistoryPress}>
+                <SkeletonImage source={{ uri: item.signedUrl }} style={styles.historyThumbImage} />
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
+        ) : (
+          <Text style={styles.historyEmptyText}>
+            Looks you generate will show up here — try one on to get started.
+          </Text>
+        )}
       </Animated.View>
 
       <View style={styles.captureRow}>
         <TouchableOpacity style={styles.smallCircle} onPress={onGallery} activeOpacity={0.8}>
-          <Ionicons name="images-outline" size={20} color={Colors.white} />
+          <Ionicons name="images-outline" size={20} color={colors.white} />
         </TouchableOpacity>
 
         <TouchableOpacity
@@ -426,245 +530,273 @@ function PanelContent({
         </TouchableOpacity>
 
         <TouchableOpacity style={styles.smallCircle} onPress={onOptions} activeOpacity={0.8}>
-          <Ionicons name="options-outline" size={20} color={Colors.white} />
+          <Ionicons name="options-outline" size={20} color={colors.white} />
         </TouchableOpacity>
       </View>
     </>
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: Colors.primary,
-  },
-  cameraCard: {
-    position: 'absolute',
-    left: 14,
-    right: 14,
-    borderRadius: 20,
-    overflow: 'hidden',
-    backgroundColor: '#000',
-  },
-  topBar: {
-    position: 'absolute',
-    top: 16,
-    left: 16,
-    right: 16,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-  },
-  topBarRight: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  sideRail: {
-    position: 'absolute',
-    top: 76,
-    bottom: 16,
-    right: 16,
-    justifyContent: 'center',
-    gap: 18,
-  },
-  readyOverlay: {
-    ...StyleSheet.absoluteFillObject,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  iconButtonWrap: {
-    alignItems: 'center',
-    gap: 4,
-  },
-  iconButtonFill: {
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  iconButtonFlat: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(11, 69, 68, 0.55)',
-  },
-  iconButtonLabel: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: Colors.white,
-    textShadowColor: 'rgba(0,0,0,0.4)',
-    textShadowRadius: 3,
-  },
-  panelFlat: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    borderTopLeftRadius: 14,
-    borderTopRightRadius: 14,
-    paddingTop: 12,
-    paddingHorizontal: 20,
-    backgroundColor: Colors.primary,
-  },
-  itemsSection: {
-    overflow: 'hidden',
-  },
-  itemsHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 8,
-  },
-  itemsTitle: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: Colors.white,
-  },
-  seeAll: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: Colors.secondary,
-  },
-  itemsRow: {
-    gap: 10,
-    paddingBottom: 12,
-  },
-  itemCard: {
-    width: 68,
-    height: 68,
-    borderRadius: 14,
-    overflow: 'hidden',
-    backgroundColor: Colors.white,
-    borderWidth: 2,
-    borderColor: 'transparent',
-  },
-  itemCardActive: {
-    borderColor: Colors.accent,
-  },
-  itemImage: {
-    width: '100%',
-    height: '100%',
-  },
-  captureRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 4,
-  },
-  smallCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(255,255,255,0.14)',
-  },
-  shutterOuter: {
-    width: 74,
-    height: 74,
-    borderRadius: 37,
-    borderWidth: 4,
-    borderColor: Colors.white,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  shutterOuterDisabled: {
-    opacity: 0.4,
-  },
-  shutterInner: {
-    width: 58,
-    height: 58,
-    borderRadius: 29,
-    backgroundColor: Colors.white,
-  },
-  closeButton: {
-    position: 'absolute',
-    left: 20,
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: 'rgba(0,0,0,0.4)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  previewActions: {
-    position: 'absolute',
-    left: 20,
-    right: 20,
-    bottom: 0,
-    flexDirection: 'row',
-    gap: 12,
-  },
-  retakeButton: {
-    flex: 1,
-    paddingVertical: 15,
-    borderRadius: 30,
-    alignItems: 'center',
-    backgroundColor: 'rgba(255,255,255,0.16)',
-  },
-  retakeButtonText: {
-    color: Colors.white,
-    fontSize: 15,
-    fontWeight: '600',
-  },
-  usePhotoButton: {
-    flex: 1,
-    paddingVertical: 15,
-    borderRadius: 30,
-    alignItems: 'center',
-    backgroundColor: Colors.accent,
-  },
-  usePhotoButtonText: {
-    color: Colors.white,
-    fontSize: 15,
-    fontWeight: '600',
-  },
-  permissionContainer: {
-    flex: 1,
-    backgroundColor: Colors.background,
-    paddingHorizontal: 20,
-  },
-  permissionClose: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: Colors.card,
-  },
-  permissionBody: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    paddingBottom: 60,
-  },
-  permissionIconWrap: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    backgroundColor: Colors.card,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 8,
-  },
-  permissionTitle: {
-    fontSize: 19,
-    fontWeight: '700',
-    color: Colors.text,
-  },
-  permissionSubtitle: {
-    fontSize: 14,
-    color: Colors.textMuted,
-    textAlign: 'center',
-    marginBottom: 16,
-    paddingHorizontal: 12,
-  },
-  permissionButton: {
-    backgroundColor: Colors.primary,
-    paddingVertical: 14,
-    paddingHorizontal: 32,
-    borderRadius: 30,
-  },
-  permissionButtonText: {
-    color: Colors.white,
-    fontSize: 15,
-    fontWeight: '600',
-  },
-});
+const createStyles = (colors: ThemeColors) =>
+  StyleSheet.create({
+    container: {
+      flex: 1,
+      backgroundColor: colors.primary,
+    },
+    cameraCard: {
+      position: 'absolute',
+      left: 14,
+      right: 14,
+      borderRadius: 20,
+      overflow: 'hidden',
+      backgroundColor: '#000',
+    },
+    // Same left/right/radius as cameraCard's resting (non-expanded) state —
+    // deliberately a static (non-animated) style since the captured-photo
+    // review screen has no expand/collapse of its own; top/bottom are
+    // supplied inline to match the live view's insets.top/panelHeight.
+    previewFrame: {
+      position: 'absolute',
+      left: 14,
+      right: 14,
+      borderRadius: 20,
+      overflow: 'hidden',
+      backgroundColor: '#000',
+    },
+    topBar: {
+      position: 'absolute',
+      top: 16,
+      left: 16,
+      right: 16,
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+    },
+    topBarRight: {
+      flexDirection: 'row',
+      gap: 10,
+    },
+    sideRail: {
+      position: 'absolute',
+      top: 76,
+      bottom: 16,
+      right: 16,
+      justifyContent: 'center',
+      gap: 18,
+    },
+    readyOverlay: {
+      ...StyleSheet.absoluteFillObject,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    iconButtonWrap: {
+      alignItems: 'center',
+      gap: 4,
+    },
+    iconButtonFill: {
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    iconButtonFlat: {
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: `rgba(${hexToRgbString(colors.primary)}, 0.55)`,
+    },
+    iconButtonLabel: {
+      fontSize: 11,
+      fontWeight: '600',
+      color: colors.white,
+      textShadowColor: 'rgba(0,0,0,0.4)',
+      textShadowRadius: 3,
+    },
+    panelFlat: {
+      position: 'absolute',
+      left: 0,
+      right: 0,
+      bottom: 0,
+      borderTopLeftRadius: 14,
+      borderTopRightRadius: 14,
+      paddingTop: 12,
+      paddingHorizontal: 20,
+      backgroundColor: colors.primary,
+    },
+    itemsSection: {
+      overflow: 'hidden',
+    },
+    itemsHeader: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      marginBottom: 8,
+    },
+    itemsTitle: {
+      fontSize: 14,
+      fontWeight: '700',
+      color: colors.white,
+    },
+    seeAll: {
+      fontSize: 13,
+      fontWeight: '600',
+      color: colors.secondary,
+    },
+    itemsRow: {
+      gap: 10,
+      paddingBottom: 12,
+    },
+    historyThumb: {
+      width: 68,
+      height: 68,
+      borderRadius: 14,
+      overflow: 'hidden',
+      backgroundColor: colors.white,
+    },
+    historyThumbImage: {
+      width: '100%',
+      height: '100%',
+    },
+    historyEmptyText: {
+      fontSize: 12,
+      color: colors.secondary,
+      paddingBottom: 12,
+    },
+    captureRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingHorizontal: 4,
+    },
+    smallCircle: {
+      width: 44,
+      height: 44,
+      borderRadius: 22,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: 'rgba(255,255,255,0.14)',
+    },
+    shutterOuter: {
+      width: 74,
+      height: 74,
+      borderRadius: 37,
+      borderWidth: 4,
+      borderColor: colors.white,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    shutterOuterDisabled: {
+      opacity: 0.4,
+    },
+    shutterInner: {
+      width: 58,
+      height: 58,
+      borderRadius: 29,
+      backgroundColor: colors.white,
+    },
+    generatingOverlay: {
+      ...StyleSheet.absoluteFillObject,
+      backgroundColor: 'rgba(0,0,0,0.45)',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 12,
+    },
+    generatingText: {
+      color: colors.white,
+      fontSize: 15,
+      fontWeight: '600',
+    },
+    closeButton: {
+      position: 'absolute',
+      left: 20,
+      width: 40,
+      height: 40,
+      borderRadius: 20,
+      backgroundColor: 'rgba(0,0,0,0.4)',
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    previewActions: {
+      position: 'absolute',
+      left: 20,
+      right: 20,
+      bottom: 0,
+      flexDirection: 'row',
+      gap: 12,
+    },
+    retakeButton: {
+      flex: 1,
+      paddingVertical: 15,
+      borderRadius: 30,
+      alignItems: 'center',
+      backgroundColor: 'rgba(255,255,255,0.16)',
+    },
+    retakeButtonText: {
+      color: colors.white,
+      fontSize: 15,
+      fontWeight: '600',
+    },
+    usePhotoButton: {
+      flex: 1,
+      paddingVertical: 15,
+      borderRadius: 30,
+      alignItems: 'center',
+      backgroundColor: colors.accent,
+    },
+    usePhotoButtonDisabled: {
+      opacity: 0.6,
+    },
+    usePhotoButtonText: {
+      color: colors.white,
+      fontSize: 15,
+      fontWeight: '600',
+    },
+    permissionContainer: {
+      flex: 1,
+      backgroundColor: colors.background,
+      paddingHorizontal: 20,
+    },
+    permissionClose: {
+      width: 40,
+      height: 40,
+      borderRadius: 20,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: colors.card,
+    },
+    permissionBody: {
+      flex: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 8,
+      paddingBottom: 60,
+    },
+    permissionIconWrap: {
+      width: 64,
+      height: 64,
+      borderRadius: 32,
+      backgroundColor: colors.card,
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginBottom: 8,
+    },
+    permissionTitle: {
+      fontSize: 19,
+      fontWeight: '700',
+      color: colors.text,
+    },
+    permissionSubtitle: {
+      fontSize: 14,
+      color: colors.textMuted,
+      textAlign: 'center',
+      marginBottom: 16,
+      paddingHorizontal: 12,
+    },
+    permissionButton: {
+      backgroundColor: colors.primary,
+      paddingVertical: 14,
+      paddingHorizontal: 32,
+      borderRadius: 30,
+    },
+    permissionButtonText: {
+      color: colors.white,
+      fontSize: 15,
+      fontWeight: '600',
+    },
+  });

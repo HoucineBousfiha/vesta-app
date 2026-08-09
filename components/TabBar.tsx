@@ -2,10 +2,14 @@ import { Ionicons } from '@expo/vector-icons';
 import { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { GlassView } from 'expo-glass-effect';
 import { LinearGradient } from 'expo-linear-gradient';
+import { useRouter } from 'expo-router';
+import { useMemo } from 'react';
 import { Image, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Colors } from '../constants/theme';
+import { ThemeColors } from '../constants/theme';
+import { useAuth } from '../contexts/AuthContext';
+import { useTheme } from '../contexts/ThemeContext';
 
 const IS_IOS = Platform.OS === 'ios';
 
@@ -16,11 +20,15 @@ const TAB_META: Record<
   index: { label: 'Home', icon: 'home-outline', activeIcon: 'home' },
   explore: { label: 'Explore', icon: 'search-outline', activeIcon: 'search' },
   inbox: { label: 'Inbox', icon: 'chatbubble-outline', activeIcon: 'chatbubble' },
-  profile: { label: 'Profile', icon: 'person-outline', activeIcon: 'person' },
+  wardrobe: { label: 'Wardrobe', icon: 'briefcase-outline', activeIcon: 'briefcase' },
 };
 
 export function TabBar({ state, navigation }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
+  const router = useRouter();
+  const { session } = useAuth();
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const leftRoutes = state.routes.filter((route) => route.name !== 'try-on');
   const tryOnRoute = state.routes.find((route) => route.name === 'try-on');
 
@@ -52,7 +60,7 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
           <Ionicons
             name={isFocused ? meta.activeIcon : meta.icon}
             size={17}
-            color={isFocused ? Colors.white : Colors.text}
+            color={isFocused ? colors.white : colors.text}
           />
         </View>
         <Text style={styles.pillLabel}>{meta.label}</Text>
@@ -73,19 +81,25 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
       {tryOnRoute && (
         <TouchableOpacity
           style={styles.tryOnCircle}
-          onPress={() =>
+          onPress={() => {
+            // Signed-out users go straight to the sign-in sheet — no
+            // intermediate "sign in to try things on" screen anymore.
+            if (!session) {
+              router.push('/sign-in');
+              return;
+            }
             goTo(
               tryOnRoute.name,
               tryOnRoute.key,
               state.index === state.routes.findIndex((r) => r.key === tryOnRoute.key)
-            )
-          }
+            );
+          }}
         >
           {IS_IOS ? (
             <GlassView
               style={styles.tryOnFill}
               glassEffectStyle="regular"
-              tintColor={Colors.primary}
+              tintColor={colors.primary}
               isInteractive
             >
               <Image
@@ -96,7 +110,7 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
             </GlassView>
           ) : (
             <LinearGradient
-              colors={[Colors.primary, '#146b69']}
+              colors={[colors.primary, '#146b69']}
               start={{ x: 0, y: 0 }}
               end={{ x: 1, y: 1 }}
               style={styles.tryOnGradient}
@@ -114,84 +128,85 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
   );
 }
 
-const styles = StyleSheet.create({
-  wrapper: {
-    position: 'absolute',
-    left: 16,
-    right: 16,
-    bottom: 0,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  pill: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-around',
-    backgroundColor: Colors.background,
-    borderRadius: 32,
-    paddingVertical: 10,
-    paddingHorizontal: 6,
-    elevation: 10,
-    shadowColor: '#000',
-    shadowOpacity: 0.12,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 6 },
-  },
-  pillGlass: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-around',
-    borderRadius: 32,
-    paddingVertical: 10,
-    paddingHorizontal: 6,
-  },
-  pillItem: {
-    alignItems: 'center',
-    gap: 3,
-    paddingHorizontal: 2,
-  },
-  iconWrap: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  iconWrapActive: {
-    backgroundColor: Colors.primary,
-  },
-  pillLabel: {
-    fontSize: 10,
-    fontWeight: '600',
-    color: Colors.text,
-  },
-  tryOnCircle: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-  },
-  tryOnFill: {
-    flex: 1,
-    borderRadius: 32,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  tryOnGradient: {
-    flex: 1,
-    borderRadius: 32,
-    alignItems: 'center',
-    justifyContent: 'center',
-    elevation: 10,
-    shadowColor: Colors.primary,
-    shadowOpacity: 0.5,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 5 },
-  },
-  tryOnIcon: {
-    width: 30,
-    height: 30,
-  },
-});
+const createStyles = (colors: ThemeColors) =>
+  StyleSheet.create({
+    wrapper: {
+      position: 'absolute',
+      left: 16,
+      right: 16,
+      bottom: 0,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+    },
+    pill: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-around',
+      backgroundColor: colors.background,
+      borderRadius: 32,
+      paddingVertical: 10,
+      paddingHorizontal: 6,
+      elevation: 10,
+      shadowColor: '#000',
+      shadowOpacity: 0.12,
+      shadowRadius: 12,
+      shadowOffset: { width: 0, height: 6 },
+    },
+    pillGlass: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-around',
+      borderRadius: 32,
+      paddingVertical: 10,
+      paddingHorizontal: 6,
+    },
+    pillItem: {
+      alignItems: 'center',
+      gap: 3,
+      paddingHorizontal: 2,
+    },
+    iconWrap: {
+      width: 30,
+      height: 30,
+      borderRadius: 15,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    iconWrapActive: {
+      backgroundColor: colors.primary,
+    },
+    pillLabel: {
+      fontSize: 10,
+      fontWeight: '600',
+      color: colors.text,
+    },
+    tryOnCircle: {
+      width: 64,
+      height: 64,
+      borderRadius: 32,
+    },
+    tryOnFill: {
+      flex: 1,
+      borderRadius: 32,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    tryOnGradient: {
+      flex: 1,
+      borderRadius: 32,
+      alignItems: 'center',
+      justifyContent: 'center',
+      elevation: 10,
+      shadowColor: colors.primary,
+      shadowOpacity: 0.5,
+      shadowRadius: 10,
+      shadowOffset: { width: 0, height: 5 },
+    },
+    tryOnIcon: {
+      width: 30,
+      height: 30,
+    },
+  });

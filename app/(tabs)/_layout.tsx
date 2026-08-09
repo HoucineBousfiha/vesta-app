@@ -9,7 +9,7 @@ export default function TabLayout() {
       <Tabs.Screen name="explore" options={{ title: 'Explore' }} />
       <Tabs.Screen name="try-on" options={{ title: 'Try On' }} />
       <Tabs.Screen name="inbox" options={{ title: 'Inbox' }} />
-      <Tabs.Screen name="profile" options={{ title: 'Profile' }} />
+      <Tabs.Screen name="wardrobe" options={{ title: 'Wardrobe' }} />
     </Tabs>
   );
 }

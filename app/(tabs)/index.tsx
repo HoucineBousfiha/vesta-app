@@ -1,12 +1,10 @@
 import { Ionicons } from '@expo/vector-icons';
 import { GlassView } from 'expo-glass-effect';
 import * as Haptics from 'expo-haptics';
-import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import {
   Image,
-  ImageBackground,
   Platform,
   RefreshControl,
   ScrollView,
@@ -17,42 +15,20 @@ import {
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Colors } from '../../constants/theme';
+import { CommunityPostCard } from '../../components/CommunityPostCard';
+import { SkeletonImage } from '../../components/SkeletonImage';
+import { ThemeColors } from '../../constants/theme';
+import { useAuth } from '../../contexts/AuthContext';
+import { useMenu } from '../../contexts/MenuContext';
+import { useTheme } from '../../contexts/ThemeContext';
+import { useUnreadNotificationCount } from '../../hooks/useNotifications';
+import { usePosts } from '../../hooks/usePosts';
+import { useProfile } from '../../hooks/useProfile';
 
 const IS_IOS = Platform.OS === 'ios';
-
-const COMMUNITY_POSTS = [
-  {
-    id: '1',
-    name: 'Yassine',
-    time: '2h ago',
-    likes: 128,
-    comments: 12,
-    avatar: 'https://i.pravatar.cc/80?img=13',
-    photo:
-      'https://images.unsplash.com/photo-1636590416708-68a4867918f1?w=400&q=80&auto=format&fit=crop&h=520',
-  },
-  {
-    id: '2',
-    name: 'Sara',
-    time: '5h ago',
-    likes: 92,
-    comments: 8,
-    avatar: 'https://i.pravatar.cc/80?img=47',
-    photo:
-      'https://images.unsplash.com/photo-1578102718171-ec1f91680562?w=400&q=80&auto=format&fit=crop&h=520',
-  },
-  {
-    id: '3',
-    name: 'Amine',
-    time: '1d ago',
-    likes: 75,
-    comments: 6,
-    avatar: 'https://i.pravatar.cc/80?img=33',
-    photo:
-      'https://images.unsplash.com/photo-1617114919297-3c8ddb01f599?w=400&q=80&auto=format&fit=crop&h=520',
-  },
-];
+// usePosts() already returns newest-first; cap how many the home carousel
+// pulls in so a busy feed doesn't render an enormous horizontal row here.
+const HOME_COMMUNITY_LIMIT = 10;
 
 const FEATURED_STORES = [
   {
@@ -77,6 +53,17 @@ export default function HomeScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const [refreshing, setRefreshing] = useState(false);
+  const { session } = useAuth();
+  const { data: profile } = useProfile();
+  const { data: posts } = usePosts();
+  const unreadCount = useUnreadNotificationCount();
+  const { openMenu } = useMenu();
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
+  const useGlass = IS_IOS;
+
+  const firstName = profile?.display_name?.trim().split(' ')[0];
+  const greetingName = session ? firstName || session.user.email?.split('@')[0] || 'there' : 'Guest';
 
   const onRefresh = useCallback(() => {
     setRefreshing(true);
@@ -87,15 +74,33 @@ export default function HomeScreen() {
     }, 1200);
   }, []);
 
+  const handleTryOnPress = () => {
+    // Signed-out users go straight to the sign-in sheet — no intermediate
+    // "sign in to try things on" screen anymore.
+    if (!session) {
+      router.push('/sign-in');
+      return;
+    }
+    router.push('/try-on');
+  };
+
+  const handleNotificationsPress = () => {
+    if (!session) {
+      router.push('/sign-in');
+      return;
+    }
+    router.push('/notifications');
+  };
+
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <View style={styles.topBar}>
-        <TouchableOpacity style={styles.menuButton} activeOpacity={0.8}>
-          {IS_IOS ? (
+        <TouchableOpacity style={styles.menuButton} activeOpacity={0.8} onPress={openMenu}>
+          {useGlass ? (
             <GlassView
               style={styles.glassFill}
               glassEffectStyle="regular"
-              tintColor={Colors.primary}
+              tintColor={colors.primary}
               isInteractive
             >
               <Image
@@ -123,8 +128,8 @@ export default function HomeScreen() {
           <RefreshControl
             refreshing={refreshing}
             onRefresh={onRefresh}
-            tintColor={Colors.primary}
-            colors={[Colors.primary]}
+            tintColor={colors.primary}
+            colors={[colors.primary]}
           />
         }
       >
@@ -135,7 +140,7 @@ export default function HomeScreen() {
             resizeMode="contain"
           />
           <View style={styles.headerText}>
-            <Text style={styles.greeting}>Hello, Houcine 👋</Text>
+            <Text style={styles.greeting}>Hello, {greetingName} 👋</Text>
             <Text style={styles.headline}>
               Style it. Try it.{'\n'}
               <Text style={styles.headlineAccent}>Own your look.</Text>
@@ -145,15 +150,15 @@ export default function HomeScreen() {
         </View>
 
         <View style={styles.ctaRow}>
-          <TouchableOpacity style={styles.primaryCta} onPress={() => router.push('/try-on')}>
-            <Ionicons name="camera-outline" size={20} color={Colors.white} />
+          <TouchableOpacity style={styles.primaryCta} onPress={handleTryOnPress}>
+            <Ionicons name="camera-outline" size={20} color={colors.white} />
             <View>
               <Text style={styles.primaryCtaTitle}>Try On</Text>
               <Text style={styles.primaryCtaSubtitle}>Start camera</Text>
             </View>
           </TouchableOpacity>
           <TouchableOpacity style={styles.secondaryCta} disabled>
-            <Ionicons name="bag-outline" size={20} color={Colors.primary} />
+            <Ionicons name="bag-outline" size={20} color={colors.primary} />
             <View>
               <Text style={styles.secondaryCtaTitle}>Shop</Text>
               <Text style={styles.secondaryCtaSubtitle}>Coming soon</Text>
@@ -163,54 +168,27 @@ export default function HomeScreen() {
 
         <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle}>From the community</Text>
-          <TouchableOpacity>
+          <TouchableOpacity onPress={() => router.push('/explore')}>
             <Text style={styles.seeAll}>See all</Text>
           </TouchableOpacity>
         </View>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.communityRow}
-        >
-          {COMMUNITY_POSTS.map((post) => (
-            <View key={post.id} style={styles.postCard}>
-              <ImageBackground
-                source={{ uri: post.photo }}
-                style={styles.postPhoto}
-                imageStyle={styles.postPhotoImage}
-              >
-                <LinearGradient
-                  colors={['rgba(255,255,255,0.9)', 'rgba(255,255,255,0)']}
-                  style={styles.postTopScrim}
-                />
-                <LinearGradient
-                  colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.55)']}
-                  style={styles.postBottomScrim}
-                />
-                <View style={styles.postOverlay}>
-                  <View style={styles.postHeader}>
-                    <Image source={{ uri: post.avatar }} style={styles.postAvatarImg} />
-                    <View>
-                      <Text style={styles.postName}>{post.name}</Text>
-                      <Text style={styles.postTime}>{post.time}</Text>
-                    </View>
-                  </View>
-                  <View style={styles.postStats}>
-                    <Ionicons name="heart-outline" size={14} color={Colors.white} />
-                    <Text style={styles.postStatText}>{post.likes}</Text>
-                    <Ionicons
-                      name="chatbubble-outline"
-                      size={14}
-                      color={Colors.white}
-                      style={styles.postStatIcon}
-                    />
-                    <Text style={styles.postStatText}>{post.comments}</Text>
-                  </View>
-                </View>
-              </ImageBackground>
-            </View>
-          ))}
-        </ScrollView>
+        {posts && posts.length > 0 ? (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.communityRow}
+          >
+            {posts.slice(0, HOME_COMMUNITY_LIMIT).map((post) => (
+              <CommunityPostCard
+                key={post.id}
+                post={post}
+                onPress={() => router.push(`/post/${post.id}`)}
+              />
+            ))}
+          </ScrollView>
+        ) : (
+          <Text style={styles.communityEmpty}>No posts yet — be the first to share a look.</Text>
+        )}
 
         <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle}>Featured stores (coming soon)</Text>
@@ -226,13 +204,13 @@ export default function HomeScreen() {
           {FEATURED_STORES.map((store) => (
             <View key={store.name} style={styles.storeItem}>
               <View style={styles.storeBadge}>
-                <Image source={{ uri: store.logo }} style={styles.storeLogo} resizeMode="contain" />
+                <SkeletonImage source={{ uri: store.logo }} style={styles.storeLogo} resizeMode="contain" />
               </View>
             </View>
           ))}
           <View style={styles.storeItem}>
             <View style={styles.storeBadge}>
-              <Ionicons name="add" size={22} color={Colors.primary} />
+              <Ionicons name="add" size={22} color={colors.primary} />
             </View>
             <Text style={styles.storeMoreLabel}>More</Text>
           </View>
@@ -242,299 +220,251 @@ export default function HomeScreen() {
       <TouchableOpacity
         style={[styles.notifyButton, styles.notifyButtonOverlay, { top: insets.top + 8 }]}
         activeOpacity={0.8}
+        onPress={handleNotificationsPress}
       >
-        {IS_IOS ? (
+        {useGlass ? (
           <GlassView style={styles.glassFill} glassEffectStyle="clear" isInteractive>
-            <Ionicons name="notifications-outline" size={20} color={Colors.primary} />
+            <Ionicons name="notifications-outline" size={20} color={colors.primary} />
           </GlassView>
         ) : (
-          <Ionicons name="notifications-outline" size={20} color={Colors.primary} />
+          <Ionicons name="notifications-outline" size={20} color={colors.primary} />
         )}
+        {unreadCount > 0 && <View style={styles.notifyBadge} />}
       </TouchableOpacity>
     </SafeAreaView>
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: Colors.background,
-  },
-  content: {
-    paddingHorizontal: 20,
-    paddingTop: 12,
-    paddingBottom: 130,
-  },
-  topBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 20,
-    paddingTop: 8,
-    paddingBottom: 14,
-    backgroundColor: Colors.background,
-  },
-  menuButton: Platform.select({
-    ios: {
-      width: 40,
-      height: 40,
-      borderRadius: 20,
+const createStyles = (colors: ThemeColors) =>
+  StyleSheet.create({
+    container: {
+      flex: 1,
+      backgroundColor: colors.background,
     },
-    default: {
+    content: {
+      paddingHorizontal: 20,
+      paddingTop: 12,
+      paddingBottom: 130,
+    },
+    topBar: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingHorizontal: 20,
+      paddingTop: 8,
+      paddingBottom: 14,
+      backgroundColor: colors.background,
+    },
+    menuButton: Platform.select({
+      ios: {
+        width: 40,
+        height: 40,
+        borderRadius: 20,
+      },
+      default: {
+        width: 40,
+        height: 40,
+        borderRadius: 20,
+        backgroundColor: colors.primary,
+        alignItems: 'center',
+        justifyContent: 'center',
+      },
+    }),
+    menuIcon: {
+      width: 18,
+      height: 18,
+    },
+    notifyButton: Platform.select({
+      ios: {
+        width: 40,
+        height: 40,
+        borderRadius: 20,
+      },
+      default: {
+        width: 40,
+        height: 40,
+        borderRadius: 20,
+        backgroundColor: colors.background,
+        borderWidth: 1,
+        borderColor: colors.border,
+        alignItems: 'center',
+        justifyContent: 'center',
+      },
+    }),
+    notifySpacer: {
       width: 40,
       height: 40,
+    },
+    notifyButtonOverlay: {
+      position: 'absolute',
+      right: 20,
+      zIndex: 999,
+    },
+    notifyBadge: {
+      position: 'absolute',
+      top: 6,
+      right: 6,
+      width: 9,
+      height: 9,
+      borderRadius: 4.5,
+      backgroundColor: '#E0245E',
+      borderWidth: 1.5,
+      borderColor: colors.background,
+    },
+    glassFill: {
+      flex: 1,
       borderRadius: 20,
-      backgroundColor: Colors.primary,
       alignItems: 'center',
       justifyContent: 'center',
     },
-  }),
-  menuIcon: {
-    width: 18,
-    height: 18,
-  },
-  notifyButton: Platform.select({
-    ios: {
-      width: 40,
-      height: 40,
-      borderRadius: 20,
+    logo: {
+      fontFamily: 'Azonix',
+      fontWeight: '700',
+      fontSize: 24,
+      lineHeight: 24,
+      letterSpacing: 2,
+      color: colors.primary,
+      includeFontPadding: false,
+      textAlignVertical: 'center',
+      textShadowColor: colors.primary,
+      textShadowOffset: { width: 0.6, height: 0 },
+      textShadowRadius: 0,
     },
-    default: {
-      width: 40,
-      height: 40,
-      borderRadius: 20,
-      backgroundColor: Colors.background,
+    header: {
+      position: 'relative',
+      justifyContent: 'center',
+      height: 184,
+      marginBottom: 6,
+    },
+    headerText: {
+      width: '60%',
+    },
+    greeting: {
+      fontSize: 15,
+      color: colors.textMuted,
+      marginBottom: 6,
+    },
+    headline: {
+      fontSize: 26,
+      fontWeight: '700',
+      lineHeight: 32,
+      color: colors.text,
+      marginBottom: 10,
+    },
+    headlineAccent: {
+      color: colors.accent,
+    },
+    tagline: {
+      fontSize: 13,
+      color: colors.textMuted,
+      lineHeight: 18,
+    },
+    heroArt: {
+      position: 'absolute',
+      top: -40,
+      right: -65,
+      width: 300,
+      height: 220,
+    },
+    ctaRow: {
+      flexDirection: 'row',
+      gap: 12,
+      marginBottom: 28,
+    },
+    primaryCta: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      backgroundColor: colors.primary,
+      borderRadius: 18,
+      paddingVertical: 20,
+      paddingHorizontal: 14,
+      minHeight: 74,
+    },
+    primaryCtaTitle: {
+      color: colors.white,
+      fontSize: 15,
+      fontWeight: '500',
+    },
+    primaryCtaSubtitle: {
+      color: colors.white,
+      fontSize: 12,
+      fontWeight: '300',
+      opacity: 0.85,
+    },
+    secondaryCta: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      backgroundColor: colors.accentSoft,
+      borderRadius: 18,
+      paddingVertical: 20,
+      paddingHorizontal: 14,
+      minHeight: 74,
+    },
+    secondaryCtaTitle: {
+      color: colors.text,
+      fontSize: 15,
+      fontWeight: '500',
+    },
+    secondaryCtaSubtitle: {
+      color: colors.textMuted,
+      fontSize: 12,
+      fontWeight: '300',
+    },
+    sectionHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      marginBottom: 14,
+    },
+    sectionTitle: {
+      fontSize: 15,
+      fontWeight: '700',
+      color: colors.text,
+    },
+    seeAll: {
+      fontSize: 13,
+      fontWeight: '600',
+      color: colors.accent,
+    },
+    communityRow: {
+      gap: 14,
+      paddingBottom: 28,
+    },
+    communityEmpty: {
+      fontSize: 13,
+      color: colors.textMuted,
+      paddingBottom: 28,
+    },
+    storesRow: {
+      flexDirection: 'row',
+      gap: 14,
+      paddingBottom: 8,
+    },
+    storeItem: {
+      alignItems: 'center',
+      gap: 6,
+    },
+    storeBadge: {
+      width: 68,
+      height: 68,
+      borderRadius: 34,
+      backgroundColor: colors.background,
       borderWidth: 1,
-      borderColor: Colors.border,
+      borderColor: colors.border,
       alignItems: 'center',
       justifyContent: 'center',
     },
-  }),
-  notifySpacer: {
-    width: 40,
-    height: 40,
-  },
-  notifyButtonOverlay: {
-    position: 'absolute',
-    right: 20,
-    zIndex: 999,
-  },
-  glassFill: {
-    flex: 1,
-    borderRadius: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  logo: {
-    fontFamily: 'Azonix',
-    fontWeight: '700',
-    fontSize: 24,
-    lineHeight: 24,
-    letterSpacing: 2,
-    color: Colors.primary,
-    includeFontPadding: false,
-    textAlignVertical: 'center',
-    textShadowColor: Colors.primary,
-    textShadowOffset: { width: 0.6, height: 0 },
-    textShadowRadius: 0,
-  },
-  header: {
-    position: 'relative',
-    justifyContent: 'center',
-    height: 184,
-    marginBottom: 6,
-  },
-  headerText: {
-    width: '60%',
-  },
-  greeting: {
-    fontSize: 15,
-    color: Colors.textMuted,
-    marginBottom: 6,
-  },
-  headline: {
-    fontSize: 26,
-    fontWeight: '700',
-    lineHeight: 32,
-    color: Colors.text,
-    marginBottom: 10,
-  },
-  headlineAccent: {
-    color: Colors.accent,
-  },
-  tagline: {
-    fontSize: 13,
-    color: Colors.textMuted,
-    lineHeight: 18,
-  },
-  heroArt: {
-    position: 'absolute',
-    top: -40,
-    right: -65,
-    width: 300,
-    height: 220,
-  },
-  ctaRow: {
-    flexDirection: 'row',
-    gap: 12,
-    marginBottom: 28,
-  },
-  primaryCta: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    backgroundColor: Colors.primary,
-    borderRadius: 18,
-    paddingVertical: 20,
-    paddingHorizontal: 14,
-    minHeight: 74,
-  },
-  primaryCtaTitle: {
-    color: Colors.white,
-    fontSize: 15,
-    fontWeight: '500',
-  },
-  primaryCtaSubtitle: {
-    color: Colors.white,
-    fontSize: 12,
-    fontWeight: '300',
-    opacity: 0.85,
-  },
-  secondaryCta: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    backgroundColor: Colors.accentSoft,
-    borderRadius: 18,
-    paddingVertical: 20,
-    paddingHorizontal: 14,
-    minHeight: 74,
-  },
-  secondaryCtaTitle: {
-    color: Colors.text,
-    fontSize: 15,
-    fontWeight: '500',
-  },
-  secondaryCtaSubtitle: {
-    color: Colors.textMuted,
-    fontSize: 12,
-    fontWeight: '300',
-  },
-  sectionHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 14,
-  },
-  sectionTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: Colors.text,
-  },
-  seeAll: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: Colors.accent,
-  },
-  communityRow: {
-    gap: 14,
-    paddingBottom: 28,
-  },
-  postCard: {
-    width: 140,
-    borderRadius: 18,
-    overflow: 'hidden',
-    backgroundColor: Colors.card,
-  },
-  postPhoto: {
-    width: 140,
-    height: 230,
-    justifyContent: 'space-between',
-  },
-  postPhotoImage: {
-    borderRadius: 18,
-  },
-  postTopScrim: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    height: 60,
-  },
-  postBottomScrim: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    height: 56,
-  },
-  postOverlay: {
-    flex: 1,
-    justifyContent: 'space-between',
-    padding: 10,
-  },
-  postHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  postAvatarImg: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
-    borderWidth: 1,
-    borderColor: Colors.white,
-  },
-  postName: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: Colors.text,
-  },
-  postTime: {
-    fontSize: 10,
-    color: Colors.textMuted,
-  },
-  postStats: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  postStatText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: Colors.white,
-    marginLeft: 4,
-  },
-  postStatIcon: {
-    marginLeft: 10,
-  },
-  storesRow: {
-    flexDirection: 'row',
-    gap: 14,
-    paddingBottom: 8,
-  },
-  storeItem: {
-    alignItems: 'center',
-    gap: 6,
-  },
-  storeBadge: {
-    width: 68,
-    height: 68,
-    borderRadius: 34,
-    backgroundColor: Colors.background,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  storeLogo: {
-    width: 42,
-    height: 42,
-  },
-  storeMoreLabel: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: Colors.textMuted,
-  },
-});
+    storeLogo: {
+      width: 42,
+      height: 42,
+    },
+    storeMoreLabel: {
+      fontSize: 11,
+      fontWeight: '600',
+      color: colors.textMuted,
+    },
+  });

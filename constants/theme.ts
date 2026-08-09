@@ -1,4 +1,4 @@
-export const Colors = {
+export const lightColors = {
   primary: '#0B4544',
   secondary: '#ABBDA3',
   accent: '#2596BE',
@@ -10,3 +10,9 @@ export const Colors = {
   card: '#F4F6F3',
   border: '#DCE3D8',
 };
+
+export type ThemeColors = typeof lightColors;
+
+// Static fallback for the rare spot that renders before ThemeProvider is
+// mounted (or intentionally ignores theme). Prefer useTheme().colors everywhere else.
+export const Colors = lightColors;
